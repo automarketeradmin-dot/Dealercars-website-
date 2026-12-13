@@ -451,6 +451,11 @@ select.ctrl{appearance:none;background:#fff url("data:image/svg+xml,%3Csvg xmlns
 .pay-finance{background:#E5F6EC;color:#0B6B33}.pay-rent_to_own{background:#E6EEFF;color:#1F4FB8}.pay-cash_only{background:#ECEFF1;color:#3A4658}
 .card .ph{position:relative}.card .ph .paytag{position:absolute;left:10px;top:10px;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 .paywrap{margin-bottom:8px}
+.actlog{border:1px solid var(--line);border-radius:14px;background:#fff;overflow:hidden}
+.actrow{display:grid;grid-template-columns:170px 1fr;gap:14px;padding:12px 16px;border-bottom:1px solid var(--line);font-size:15px;line-height:1.45}
+.actrow:last-child{border-bottom:0}.actrow .at{color:var(--muted);font-size:13.5px}
+@media(max-width:600px){.actrow{grid-template-columns:1fr;gap:2px}}
+.leadblk .vw-conf{margin-top:10px}
 
 </style>
 </head>
@@ -580,7 +585,7 @@ function seo(o) {
 /* ---------- data layer (everything that talks to Supabase) ---------- */
 let sb = null;
 function client() { if (!sb) sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY); return sb; }
-const S = { session: null, dealer: undefined, isAdmin: undefined, cars: null, carsAt: 0, ptab: "vehicles", atab: "", resetMode: false };
+const S = { session: null, dealer: undefined, isAdmin: undefined, staff: undefined, cars: null, carsAt: 0, ptab: "vehicles", atab: "", resetMode: false };
 
 async function loadCars(force) {
   if (!force && S.cars && Date.now() - S.carsAt < 60000) return S.cars;
@@ -591,15 +596,16 @@ async function loadCars(force) {
 async function refreshSession() {
   const { data } = await client().auth.getSession();
   S.session = (data && data.session) || null;
-  if (!S.session) { S.dealer = undefined; S.isAdmin = undefined; }
+  if (!S.session) { S.dealer = undefined; S.isAdmin = undefined; S.staff = undefined; }
   return S.session;
 }
 async function loadMe() {
   if (!S.session) return;
   if (S.dealer === undefined) { const r = await client().from("dealers").select("*").eq("id", S.session.user.id).maybeSingle(); S.dealer = r.data || null; }
   if (S.isAdmin === undefined) { const r = await client().rpc("is_admin"); S.isAdmin = r.data === true; }
+  if (S.staff === undefined) { try { const r = await client().rpc("staff_me"); S.staff = r.error ? null : (r.data || null); } catch (_) { S.staff = null; } }
 }
-async function signOut() { await client().auth.signOut(); S.session = null; S.dealer = undefined; S.isAdmin = undefined; S.ptab = "vehicles"; S.atab = ""; S.afilter = ""; }
+async function signOut(why) { try { if (S.session && S.staff) await client().rpc("staff_log_session", { p_event: why || "logout" }); } catch (_) {} await client().auth.signOut(); S.session = null; S.dealer = undefined; S.isAdmin = undefined; S.staff = undefined; S.ptab = "vehicles"; S.atab = ""; S.afilter = ""; }
 
 /* ---------- photos: shrink before upload ---------- */
 async function shrink(file, maxSide, quality) {
@@ -808,7 +814,7 @@ function typeHero() {
 }
 function navHtml(cur) {
   const on = (k) => cur === k ? ' class="on"' : "";
-  const acct = S.session ? `<a href="#/portal" class="btn btn-dark btn-sm" id="nav_acct">My dealership</a>` : "";
+  const acct = S.session ? `<a href="${S.isAdmin ? "#/admin" : S.staff ? "#/staff" : "#/portal"}" class="btn btn-dark btn-sm" id="nav_acct">${S.isAdmin ? "Admin" : S.staff ? "My portal" : "My dealership"}</a>` : "";
   const svcOn = ["sell", "finance", "rentals", "insurance", "spotters"].includes(cur);
   return `<header class="nav"><div class="wrap nav-in">
     <a class="logo" href="#/" aria-label="Dealer Cars home">${LOGO}<span>Dealer<b>Cars</b></span></a>
@@ -840,7 +846,7 @@ function navHtml(cur) {
     <a href="#/rent-to-own">Rent to own <span class="soon">Coming soon</span></a>
     <a href="#/insurance">Insurance <span class="soon">Coming soon</span></a>
     <a href="#/spotters">Spotters <span class="soon">Coming soon</span></a>
-    ${S.session ? `<a href="#/portal" class="btn btn-dark btn-block">My dealership</a>` : ""}
+    ${S.session ? `<a href="${S.isAdmin ? "#/admin" : S.staff ? "#/staff" : "#/portal"}" class="btn btn-dark btn-block">${S.isAdmin ? "Admin" : S.staff ? "My portal" : "My dealership"}</a>` : ""}
   </div></header>`;
 }
 function footerHtml() {
@@ -853,7 +859,7 @@ function footerHtml() {
       <div><a class="logo" href="#/">${LOGO}<span>Dealer<b>Cars</b></span></a><p style="margin-top:12px;max-width:340px;font-size:14.5px">Used cars for sale across South Africa, from hand-picked dealers.</p></div>
       <div><h4>Buyers &amp; sellers</h4><a href="#/cars">Cars for sale</a><a href="#/consultation" id="ft_consult">Free consultation</a><a href="#/booking" id="ft_booking">My viewing booking</a><a href="#/sell">Sell your car</a><a href="#/finance">Finance calculator</a></div>
       <div><h4>Coming soon</h4><a href="#/rent-to-own">Rent to own</a><a href="#/insurance">Insurance</a><a href="#/spotters">Spotters</a></div>
-      <div><h4>Company</h4><a href="#/about">About us</a><a href="#/terms">Terms of use</a><a href="#/privacy">Privacy policy</a>${c.join("")}<a href="#/login" id="ft_team" class="ft-team">Team login</a></div>
+      <div><h4>Company</h4><a href="#/about">About us</a><a href="#/terms">Terms of use</a><a href="#/privacy">Privacy policy</a>${c.join("")}<a href="#/staff" id="ft_team" class="ft-team">Team login</a></div>
     </div>
     <div class="copy">© ${new Date().getFullYear()} Dealer Cars. All rights reserved.</div>
   </div></footer>`;
@@ -1644,22 +1650,24 @@ function bindProfile(d) {
 /* ====================== add / edit a vehicle ====================== */
 let VF = null;
 async function viewVehicleForm(id, admin) {
-  seo({ title: (admin ? (id ? "Admin: edit vehicle" : "Admin: add a car") : id ? "Edit vehicle" : "Add a vehicle") + " | Dealer Cars", noindex: true });
+  const ed = admin === "editor";
+  seo({ title: (ed ? "Editor: car photos" : admin ? (id ? "Admin: edit vehicle" : "Admin: add a car") : id ? "Edit vehicle" : "Add a vehicle") + " | Dealer Cars", noindex: true });
   await refreshSession();
-  const back = admin ? "#/admin" : "#/portal", away = () => { setTimeout(() => { location.hash = back; }, 0); return { html: page("", loadingBlock()), bind: bindNav }; };
-  if (!S.session) { setTimeout(() => { location.hash = admin ? "#/admin" : "#/login"; }, 0); return { html: page("", loadingBlock()), bind: bindNav }; }
+  const back = ed ? "#/staff" : admin ? "#/admin" : "#/portal", away = () => { setTimeout(() => { location.hash = back; }, 0); return { html: page("", loadingBlock()), bind: bindNav }; };
+  if (!S.session) { setTimeout(() => { location.hash = ed ? "#/staff" : admin ? "#/admin" : "#/login"; }, 0); return { html: page("", loadingBlock()), bind: bindNav }; }
   await loadMe();
-  if (admin) { if (!S.isAdmin) return away(); }
+  if (ed) { if (!(S.staff && S.staff.role === "editor")) return away(); }
+  else if (admin) { if (!S.isAdmin) return away(); }
   else if (!S.dealer) return away();
   let v = null;
   if (id) { const q = client().from("vehicles").select("*").eq("id", id); const r = await (admin ? q : q.eq("dealer_id", S.session.user.id)).maybeSingle(); v = r.data; if (!v) return away(); }
   const d = S.dealer || {};
   // admin edits upload into the dealer's own photo folder, so the dealer can still edit the car later
-  VF = { id: v ? v.id : null, key: rand(), admin: !!admin, owner: admin && v ? v.dealer_id : S.session.user.id, orig: v ? (v.photos || []).slice() : [], photos: (v ? v.photos : []).map((p) => ({ path: p, url: photoUrl(p), up: false })) };
+  VF = { id: v ? v.id : null, key: rand(), admin: !!admin, editor: ed, owner: admin && v ? v.dealer_id : S.session.user.id, orig: v ? (v.photos || []).slice() : [], photos: (v ? v.photos : []).map((p) => ({ path: p, url: photoUrl(p), up: false })) };
   const val = (k, def) => esc(v && v[k] != null ? v[k] : (def == null ? "" : def));
   const sel = (idn, arr, cur, ph) => `<select class="ctrl" id="${idn}"><option value="">${ph}</option>${arr.map(x => `<option${x === cur ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
-  const html = page("", `<div class="wrap"><div class="crumbs"><a href="${back}">${admin ? "← Admin" : "← My vehicles"}</a></div>
-    <h1 style="font-size:clamp(26px,4vw,34px)" id="vf_h">${admin ? (v ? "Edit vehicle (admin)" : "Add a car (Dealer Cars stock)") : v ? "Edit vehicle" : "Add a vehicle"}</h1>
+  const html = page("", `<div class="wrap"><div class="crumbs"><a href="${back}">${ed ? "← My cars to edit" : admin ? "← Admin" : "← My vehicles"}</a></div>
+    <h1 style="font-size:clamp(26px,4vw,34px)" id="vf_h">${ed ? "Edit photos" : admin ? (v ? "Edit vehicle (admin)" : "Add a car (Dealer Cars stock)") : v ? "Edit vehicle" : "Add a vehicle"}</h1>
     <p style="color:var(--muted);margin:6px 0 18px">${admin && !v ? "Cars you add here are listed as Dealer Cars stock. They go live straight away, with no approval step. You can still edit or delete them later from All vehicles." : admin ? `You are editing ${esc(carTitle(v))} (${esc(v.ref)}) for the dealership. Your changes are saved straight away and the car keeps its current status${v.status === "Approved" ? ", so it stays live" : ""}.` : v && v.status === "Approved" ? "This car is live. Saving your changes sends it back to our team for approval, and it is hidden until approved." : "Our team reviews every vehicle before it goes live."}</p>
     <form id="vf" novalidate style="max-width:860px;padding-bottom:60px">
       <div class="panel" style="margin-bottom:18px"><h2>Photos</h2>
@@ -1675,7 +1683,7 @@ async function viewVehicleForm(id, admin) {
         <div id="ph_rejects"></div>
         <div class="bgbar"><button type="button" class="btn btn-ghost btn-sm" id="bg_all">Focus on the car in the first ${PHOTO_EXTERIOR_N} photos (outside of the car)</button><label class="blurset" for="bg_amt">Blur <input type="range" id="bg_amt" min="15" max="90" step="5" value="${BLUR_AMT}" aria-label="How much to blur the background"> <output id="bg_amt_o">${BLUR_AMT}</output></label><span class="hint">Optional. The car stays sharp and the background is softly blurred, like Canva's focus. Gentle is about 45. The first time it needs to download the cutter, which can take a minute. You can undo it on each photo.</span></div>
         <div class="pgrid" id="pgrid"></div></div><div id="ph_hint" class="hint" style="margin-top:10px;font-size:13px;color:var(--muted)"></div></div>
-      <div class="panel" style="margin-bottom:18px"><h2>Vehicle details</h2>
+      <div class="panel" id="vf_details" style="margin-bottom:18px"><h2>Vehicle details</h2>
         <div class="grid3"><div class="field"><label for="v_make">Make</label><input class="ctrl" id="v_make" list="makes" autocomplete="off" value="${val("make")}"><datalist id="makes">${MAKES.map(m => `<option value="${m}">`).join("")}</datalist></div>
           <div class="field"><label for="v_model">Model</label><input class="ctrl" id="v_model" value="${val("model")}"></div>
           <div class="field"><label for="v_variant">Variant (optional)</label><input class="ctrl" id="v_variant" placeholder="e.g. 1.0 TSI Comfortline" value="${val("variant")}"></div></div>
@@ -1688,10 +1696,10 @@ async function viewVehicleForm(id, admin) {
         ${admin ? `<div class="field"><label for="v_rating">Dealer Cars rating</label><select class="ctrl" id="v_rating">${[["", "Not rated"], [5, "5 stars"], [4, "4 stars"], [3, "3 stars"], [2, "2 stars"], [1, "1 star"]].map(([n, t]) => `<option value="${n}"${String((v && v.rating) || "") === String(n) ? " selected" : ""}>${t}</option>`).join("")}</select></div>` : ""}
         <div class="field"><label for="v_desc">Description</label><textarea class="ctrl" id="v_desc" rows="7" placeholder="Condition, service history, extras, reason for selling…">${esc(v ? v.description : "")}</textarea><span class="hint">Press Enter twice to start a new paragraph. Buyers will see your paragraphs as you type them.</span></div>
         <div class="field"><label for="v_feat">Features (optional)</label><textarea class="ctrl" id="v_feat" rows="2" placeholder="Aircon, electric windows, Bluetooth, leather seats…">${esc(v ? v.features || "" : "")}</textarea><span class="hint">Separate with commas or new lines.</span></div></div>
-      <div id="vf_msg"></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-primary" id="vf_save" type="submit">${admin ? (v ? "Save changes" : "Add car and make it live") : v ? "Save and send for approval" : "Submit for approval"}</button><a class="btn btn-ghost" href="${back}">Cancel</a>${admin && v ? `<span style="flex:1"></span><button class="btn btn-danger" id="vf_del" type="button">Delete this car</button>` : ""}</div>
+      <div id="vf_msg"></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-primary" id="vf_save" type="submit">${ed ? "Save photos" : admin ? (v ? "Save changes" : "Add car and make it live") : v ? "Save and send for approval" : "Submit for approval"}</button><a class="btn btn-ghost" href="${back}">Cancel</a>${admin && !ed && v ? `<span style="flex:1"></span><button class="btn btn-danger" id="vf_del" type="button">Delete this car</button>` : ""}</div>
     </form></div>`);
   return { html, bind() {
-    bindNav(); paintPhotos();
+    bindNav(); paintPhotos(); if (ed) { const dtl = $("#vf_details"); if (dtl) dtl.remove(); const h = $("#vf_h"); if (h && v) h.insertAdjacentHTML("afterend", `<p style="color:var(--muted);margin:6px 0 4px">${esc(carTitle(v))} (${esc(v.ref)}). Fix the photos, cover the number plate, then press Save photos.</p>`); }
     const area = $("#photoarea"), dz = $("#dz");
     const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
     ["dragenter", "dragover"].forEach(ev => area.addEventListener(ev, (e) => { if (!hasFiles(e)) return; e.preventDefault(); dz.classList.add("over"); }));
@@ -1757,6 +1765,18 @@ async function save(e) {
   e.preventDefault(); const box = $("#vf_msg"), btn = $("#vf_save"); box.innerHTML = "";
   const bad = (t) => { box.innerHTML = `<div class="err" role="alert">${esc(t)}</div>`; box.scrollIntoView({ block: "center", behavior: "smooth" }); };
   const g = (id) => $("#" + id).value.trim();
+  if (VF && VF.editor) {
+    if (VF.photos.some(p => p.up)) return bad("Please wait, your photos are still uploading.");
+    if (VF.photos.some(p => p.busy)) return bad("Please wait, a photo is still being worked on.");
+    if (!VF.photos.length) return bad("Please keep at least one photo.");
+    setBusy(btn, true, "Saving…");
+    try { const { data: sd } = await client().auth.getSession(); const exp = sd && sd.session ? sd.session.expires_at * 1000 : 0; if (!sd || !sd.session || exp - Date.now() < 120000) { const r = await client().auth.refreshSession(); if (r.error || !r.data || !r.data.session) { setBusy(btn, false); return bad("Your login has expired. Open the site in a new tab, log in again, then come back here and press Save photos."); } } } catch (_) {}
+    const paths = VF.photos.map(x => x.path), orig = VF.orig || [];
+    const { error } = await client().rpc("editor_set_photos", { p_id: VF.id, p_photos: paths }); setBusy(btn, false);
+    if (error) return bad(niceErr(error));
+    try { const gone = orig.filter(x => !paths.includes(x)); if (gone.length) await client().storage.from(BUCKET).remove(gone); } catch (_) {}
+    S.cars = null; SF.cars = null; toast("Photos saved."); VF = null; location.hash = "#/staff"; return;
+  }
   const year = Number(g("v_year")), price = Number(g("v_price")), mileage = g("v_mileage");
   if (g("v_make").length < 2) return bad("Please enter the make, for example Toyota.");
   if (!g("v_model")) return bad("Please enter the model, for example Corolla.");
@@ -1898,7 +1918,7 @@ async function viewAdmin() {
       <button class="btn btn-primary btn-block" id="ad_go" type="submit">Log in</button></form></div></div>`);
     return { html, bind() { bindNav(); $("#ad_form").addEventListener("submit", async (e) => { e.preventDefault(); setBusy($("#ad_go"), true, "Logging in…");
       const { error } = await client().auth.signInWithPassword({ email: $("#ad_email").value.trim(), password: $("#ad_pass").value }); if (error) { setBusy($("#ad_go"), false); $("#ad_msg").innerHTML = `<div class="err">${esc(niceErr(error))}</div>`; return; }
-      await refreshSession(); S.dealer = undefined; S.isAdmin = undefined; render(); }); } };
+      await refreshSession(); S.dealer = undefined; S.isAdmin = undefined; S.staff = undefined; await loadMe(); try { await client().rpc("staff_log_session", { p_event: "login" }); } catch (_) {} render(); }); } };
   }
   await loadMe();
   if (!S.isAdmin) {
@@ -1917,21 +1937,28 @@ async function viewAdmin() {
   const dmap = Object.fromEntries(dealers.map(d => [d.id, d])), vmap = Object.fromEntries(vehicles.map(v => [v.id, v]));
   const pending = vehicles.filter(v => v.status === "Pending"), newBk = bookings.filter(b => b.status === "New"), tab = S.atab || (newBk.length ? "viewings" : "pending");
   const lastPlace = (() => { try { return localStorage.getItem("dc_place") || ""; } catch (_) { return ""; } })();
+  let staff = [], skey = "", alog = [], sErr = "", aErr = "";
+  try { const r = await client().from("staff").select("*").order("created_at"); if (r.error) throw r.error; staff = r.data || []; } catch (e) { sErr = "Staff roles are not switched on yet. Run the latest SQL file in Supabase, then refresh this page."; }
+  if (tab === "staff" && !sErr) { try { const k = await client().rpc("admin_spotter_key"); if (k.error) throw k.error; skey = k.data || ""; } catch (e) { sErr = niceErr(e); } }
+  if (tab === "activity") { try { const r = await client().from("activity_log").select("*").order("at", { ascending: false }).limit(500); if (r.error) throw r.error; alog = r.data || []; } catch (e) { aErr = "The activity record is not switched on yet. Run the latest SQL file in Supabase, then refresh this page."; } }
+  const smap = Object.fromEntries(staff.map(x => [x.id, x])), facs = staff.filter(x => x.role === "facilitator" && x.active).map(x => ({ id: x.id, name: x.full_name }));
+  const leadOf = (b) => Object.assign({}, b, { conf_note: b.admin_note, assigned_name: b.assigned_to && smap[b.assigned_to] ? smap[b.assigned_to].full_name : null, commission: b.vehicle_id && vmap[b.vehicle_id] ? vmap[b.vehicle_id].commission_note : null });
   const bkcard = (b) => { const open = b.status === "New" || b.status === "Confirmed" || b.status === "Cancelled", conf = b.status === "Confirmed" || b.status === "Completed";
-    const df = b.conf_date || b.want_date, ff = fmtTime(b.conf_from || b.want_from), tt = fmtTime(b.conf_to || b.want_to), wa = waNumber(b.phone);
+    const df = b.conf_date || b.want_date, ff = fmtTime(b.conf_from || b.want_from) || "09:00", tt = fmtTime(b.conf_to || b.want_to) || "10:00", wa = waNumber(b.phone);
     const st = { New: "warn", Confirmed: "ok", Completed: "", Cancelled: "bad" }[b.status] || "";
-    return `<div class="irow vwrow ${b.status === "New" ? "new" : ""}" data-bid="${esc(b.id)}" data-status="${esc(b.status)}" data-search="${esc((b.ref + " " + b.name + " " + b.phone + " " + b.car_title + " " + (b.car_ref || "")).toLowerCase())}">
-      <div class="top"><div><b style="font-size:17px">${esc(b.ref)}</b> <span class="badge ${st}">${esc(b.status)}</span> ${b.kind === "consultation" ? `<span class="vw-int options">Free consultation</span>` : `<span class="vw-int ${esc(b.intent)}">${esc(INTENTS[b.intent] || b.intent)}</span>`}</div><span style="color:var(--muted);font-size:13.5px">Booked ${dateStr(b.created_at)}</span></div>
+    return `<div class="irow vwrow ${b.status === "New" ? "new" : ""}" data-bid="${esc(b.id)}" data-status="${esc(b.status)}" data-search="${esc((b.ref + " " + b.name + " " + b.phone + " " + b.car_title + " " + (b.car_ref || "") + " " + (b.spotter_name || "") + " " + (b.assigned_name || "")).toLowerCase())}">
+      <div class="top"><div><b style="font-size:17px">${esc(b.ref)}</b> <span class="badge ${st}">${esc(b.status)}</span> ${b.kind === "consultation" ? `<span class="vw-int options">Free consultation</span>` : b.kind === "spotter" ? `<span class="vw-int options">Spotter lead: ${esc(b.spotter_name || "")}</span>` : `<span class="vw-int ${esc(b.intent)}">${esc(INTENTS[b.intent] || b.intent)}</span>`}</div><span style="color:var(--muted);font-size:13.5px">Booked ${dateStr(b.created_at)}</span></div>
       <div style="margin:6px 0"><b>${esc(b.car_title)}</b>${b.car_ref ? ` <a href="#/car/${esc(b.car_ref)}" style="font-size:13.5px">(${esc(b.car_ref)})</a>` : ""}</div>
       <div class="kv"><div><span>Client:</span> <b>${esc(b.name)}</b> · <a href="tel:${esc(b.phone)}">${esc(b.phone)}</a>${wa ? ` · <a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener" data-wa-client>WhatsApp</a>` : ""}${b.email ? ` · <a href="mailto:${esc(b.email)}">${esc(b.email)}</a>` : ""}</div>
-      <div><span>Client is free:</span> <b>${esc(fmtDay(b.want_date))}</b>, ${esc(fmtTime(b.want_from))} to ${esc(fmtTime(b.want_to))}</div>
+      ${b.want_date ? `<div><span>Client is free:</span> <b>${esc(fmtDay(b.want_date))}</b>, ${esc(fmtTime(b.want_from))} to ${esc(fmtTime(b.want_to))}</div>` : ""}
       ${b.note ? `<div><span>Client's note:</span> ${esc(b.note)}</div>` : ""}</div>
       ${conf ? `<div class="vw-conf"><b>Agreed:</b> ${esc(fmtDay(b.conf_date))}, ${esc(fmtTime(b.conf_from))} to ${esc(fmtTime(b.conf_to))}${b.conf_place ? " · " + esc(b.conf_place) : ""}${b.admin_note ? `<br><span style="color:var(--muted)">Note: ${esc(b.admin_note)}</span>` : ""}</div>` : ""}
       ${open ? `<div class="vw-conf"><b>${b.status === "Confirmed" ? "Change the time" : "Confirm this viewing"}</b> <span class="hint">(change the day or time if it does not suit us)</span>
-        <div class="grid2" style="margin-top:8px"><div class="field"><label for="bd_${esc(b.id)}">Day</label><input class="ctrl" type="date" id="bd_${esc(b.id)}" data-bd value="${esc(String(df).slice(0, 10))}"></div><div class="field"><label>Time</label><div style="display:flex;gap:6px"><select class="ctrl" data-bf aria-label="From">${timeOpts(ff)}</select><select class="ctrl" data-bt aria-label="Until">${timeOpts(tt)}</select></div></div></div>
+        <div class="grid2" style="margin-top:8px"><div class="field"><label for="bd_${esc(b.id)}">Day</label><input class="ctrl" type="date" id="bd_${esc(b.id)}" data-bd value="${esc(String(df || "").slice(0, 10))}"></div><div class="field"><label>Time</label><div style="display:flex;gap:6px"><select class="ctrl" data-bf aria-label="From">${timeOpts(ff)}</select><select class="ctrl" data-bt aria-label="Until">${timeOpts(tt)}</select></div></div></div>
         <div class="field"><label for="bp_${esc(b.id)}">Where to meet</label><input class="ctrl" id="bp_${esc(b.id)}" data-bp value="${esc(b.conf_place || lastPlace)}" maxlength="280" placeholder="Our office address"></div>
         <div class="field"><label for="bn_${esc(b.id)}">Note for the client <span class="hint">(optional, they see it on the receipt)</span></label><input class="ctrl" id="bn_${esc(b.id)}" data-bn value="${esc(b.admin_note || "")}" maxlength="280"></div>
         <button class="btn btn-primary btn-sm" data-a="bconfirm">${b.status === "Confirmed" ? "Save the new time" : "Confirm booking"}</button></div>` : ""}
+      ${leadBlock(leadOf(b), { role: "admin", uid: S.session.user.id, facs, compact: true })}
       <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${b.status === "Confirmed" ? `<a class="btn btn-dark btn-sm" data-wa-receipt href="https://wa.me/${esc(wa)}?text=${encodeURIComponent(receiptText(b))}" target="_blank" rel="noopener">Send receipt on WhatsApp</a>${b.email ? `<a class="btn btn-ghost btn-sm" data-mail-receipt href="mailto:${esc(b.email)}?subject=${encodeURIComponent("Your Dealer Cars viewing " + b.ref)}&body=${encodeURIComponent(receiptText(b))}">E-mail receipt</a>` : ""}<button class="btn btn-ghost btn-sm" data-a="bstatus" data-to="Completed">Mark as completed</button>` : ""}${b.status === "New" || b.status === "Confirmed" ? `<button class="btn btn-danger btn-sm" data-a="bstatus" data-to="Cancelled">Cancel booking</button>` : ""}${b.status === "Completed" || b.status === "Cancelled" ? `<button class="btn btn-ghost btn-sm" data-a="bstatus" data-to="New">Move back to New</button>` : ""}</div></div>`; };
   const vcard = (v, full) => { const d = dmap[v.dealer_id] || {};
     return `<div class="arow" data-vid="${esc(v.id)}"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><h3 style="font-size:19px">${esc(carTitle(v))}</h3><div style="color:var(--muted);font-size:14px">${money(v.price)} · ${esc(v.city)}, ${esc(v.province)} · ${esc(v.ref)} · added ${dateStr(v.created_at)}${v.rating ? " · " + v.rating + " star" + (v.rating === 1 ? "" : "s") : ""}</div></div><div>${statusBadge(v.status)}</div></div>
@@ -1940,6 +1967,7 @@ async function viewAdmin() {
       ${v.status === "Declined" && v.decline_reason ? `<div class="reason">Reason sent: ${esc(v.decline_reason)}</div>` : ""}
       ${v.status !== "Sold" ? `<div class="raterow"><label for="rt_${esc(v.id)}"><b>Dealer Cars rating</b> <span class="hint">(buyers see this and can sort by it)</span></label><select class="ctrl" id="rt_${esc(v.id)}" data-rate>${[["", "Not rated"], [5, "5 stars"], [4, "4 stars"], [3, "3 stars"], [2, "2 stars"], [1, "1 star"]].map(([n, t]) => `<option value="${n}"${String(v.rating || "") === String(n) ? " selected" : ""}>${t}</option>`).join("")}</select>${v.status === "Approved" ? `<button class="btn btn-ghost btn-sm" data-a="rate">Save rating</button>` : ""}</div>` : ""}
       ${v.status !== "Sold" ? `<div class="raterow"><label for="py_${esc(v.id)}"><b>How it can be bought</b> <span class="hint">(shown on the car)</span></label><select class="ctrl" id="py_${esc(v.id)}" data-pay><option value="">Not set</option>${Object.entries(PAY).map(([k, t]) => `<option value="${k}"${v.payment_type === k ? " selected" : ""}>${t}</option>`).join("")}</select><button class="btn btn-ghost btn-sm" data-a="pay">Save</button></div>` : ""}
+      <div class="raterow"><label for="cm_${esc(v.id)}"><b>Commission on this car</b> <span class="hint">(deal facilitators and spotters see this)</span></label><input class="ctrl" id="cm_${esc(v.id)}" data-comm maxlength="110" value="${esc(v.commission_note || "")}" placeholder="e.g. R3 000" style="max-width:200px"><button class="btn btn-ghost btn-sm" data-a="comm">Save</button></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><a class="btn btn-dark btn-sm" href="#/admin/edit/${esc(v.id)}" data-a-edit>Edit car and photos</a>${v.status === "Pending" || v.status === "Declined" ? `<button class="btn btn-primary btn-sm" data-a="approve">Approve</button>` : ""}${v.status === "Pending" ? `<button class="btn btn-danger btn-sm" data-a="decline">Ask dealer to fix / decline…</button>` : ""}${v.status === "Approved" ? `<a class="btn btn-ghost btn-sm" href="#/car/${esc(v.ref)}">View live</a><button class="btn btn-danger btn-sm" data-a="decline">Take down / ask dealer to fix…</button>` : ""}<button class="btn btn-ghost btn-sm" data-a="vdel">Delete</button></div></div>`; };
   const tabs = {
     viewings: () => `<div class="grid2" style="margin-bottom:12px"><div class="field"><label for="vw_q">Find a booking</label><input class="ctrl" id="vw_q" placeholder="Booking number, name, phone or car" autocomplete="off"></div><div class="field"><label for="vw_f">Show</label><select class="ctrl" id="vw_f"><option value="">All bookings (${bookings.length})</option>${["New", "Confirmed", "Completed", "Cancelled"].map(x => `<option value="${x}">${x} (${bookings.filter(b => b.status === x).length})</option>`).join("")}</select></div></div><div class="note" style="margin-bottom:14px"><b>How it works:</b> a client books a viewing and gets a booking number. You confirm the day and time below (or change it), then send them the receipt on WhatsApp or e-mail. When they come to the office they tell you the booking number, and you find it here with the search box.</div><div id="vw_list">${bookings.length ? bookings.map(bkcard).join("") : `<div class="empty"><h3>No bookings yet</h3><p>When someone books a viewing of a car, it appears here and you get a phone alert.</p></div>`}</div><div id="vw_none" class="empty" hidden><h3>No booking matches</h3></div>`,
@@ -1955,6 +1983,8 @@ async function viewAdmin() {
       <div class="ph" data-photos="${esc((r.photos || []).join("|"))}"><button class="btn btn-ghost btn-sm" data-a="sphotos">Show ${(r.photos || []).length} photos</button></div>
       <div class="field" style="margin-top:12px;max-width:520px"><label for="sn_${esc(r.id)}">Note (only you see this)</label><input class="ctrl" id="sn_${esc(r.id)}" data-snote value="${esc(r.admin_note || "")}" maxlength="500"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${["Contacted", "Approved", "Declined", "Closed", "New"].filter(x => x !== r.status).map(x => `<button class="btn ${x === "Approved" ? "btn-primary" : x === "Declined" ? "btn-danger" : "btn-ghost"} btn-sm" data-a="sstatus" data-to="${x}">${x === "New" ? "Mark as new" : "Mark as " + x.toLowerCase()}</button>`).join("")}</div></div>`; }).join("") : `<div class="empty"><h3>No sell requests yet</h3><p>When someone fills in the Sell your car form, it appears here with their photos.</p></div>`,
+    staff: () => adminStaffTab(staff, skey, sErr),
+    activity: () => adminActivityTab(alog, aErr),
     inquiries: () => alertCard + (inquiries.length ? `<div class="note" style="margin-bottom:14px"><b>You get every enquiry first.</b> A dealership only sees an enquiry after you press <b>Forward to dealership</b>. You can pass the details on yourself too (WhatsApp or e-mail the dealership), and you can pull an enquiry back at any time.</div>` + [...inquiries].sort((x, y) => (x.forwarded_at ? 1 : 0) - (y.forwarded_at ? 1 : 0)).map(i => { const v = vmap[i.vehicle_id], d = dmap[i.dealer_id] || {}, fw = !!i.forwarded_at;
       const lead = `New enquiry from Dealer Cars\nCar: ${v ? carTitle(v) + " (" + v.ref + ") " + money(v.price) : "a removed car"}\nBuyer: ${i.name}${i.phone ? "\nPhone: " + i.phone : ""}${i.email ? "\nE-mail: " + i.email : ""}\nMessage: ${i.message}`;
       return `<div class="irow ${fw ? "" : "new"}" data-iid="${esc(i.id)}"><div class="top"><div><b>${esc(i.name)}</b> ${fw ? `<span class="badge ok">Forwarded ${dateStr(i.forwarded_at)}</span>` : `<span class="badge warn">Not forwarded</span>`} ${i.status === "Handled" ? `<span class="badge">Handled by dealer</span>` : ""}</div><span style="color:var(--muted);font-size:13.5px">${dateStr(i.created_at)}</span></div>
@@ -1964,7 +1994,7 @@ async function viewAdmin() {
   };
   const html = page("", `<div class="wrap"><div class="ptop"><div><h1>Admin</h1><div style="color:var(--muted)">${esc(S.session.user.email || "")}</div></div><div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn btn-primary" id="ad_add" href="#/admin/add">+ Add a car</a><button class="btn btn-ghost" id="ad_out">Log out</button></div></div>
     ${err ? `<div class="err">${esc(err)}</div>` : ""}
-    <div class="ptabs" role="tablist"><button data-t="viewings" class="${tab === "viewings" ? "on" : ""}" id="at_viewings">Viewings${newBk.length ? `<span class="n">${newBk.length}</span>` : ` (${bookings.length})`}</button><button data-t="pending" class="${tab === "pending" ? "on" : ""}" id="at_pending">To approve${pending.length ? `<span class="n">${pending.length}</span>` : ""}</button><button data-t="cars" class="${tab === "cars" ? "on" : ""}" id="at_cars">All vehicles</button><button data-t="dealers" class="${tab === "dealers" ? "on" : ""}" id="at_dealers">Dealerships (${dealers.length})</button><button data-t="sells" class="${tab === "sells" ? "on" : ""}" id="at_sells">Sell requests${sells.filter(r => r.status === "New").length ? `<span class="n">${sells.filter(r => r.status === "New").length}</span>` : ""}</button><button data-t="inquiries" class="${tab === "inquiries" ? "on" : ""}" id="at_inquiries">Enquiries${inquiries.filter(i => !i.forwarded_at).length ? `<span class="n">${inquiries.filter(i => !i.forwarded_at).length}</span>` : ` (${inquiries.length})`}</button></div>
+    <div class="ptabs" role="tablist"><button data-t="viewings" class="${tab === "viewings" ? "on" : ""}" id="at_viewings">Viewings${newBk.length ? `<span class="n">${newBk.length}</span>` : ` (${bookings.length})`}</button><button data-t="pending" class="${tab === "pending" ? "on" : ""}" id="at_pending">To approve${pending.length ? `<span class="n">${pending.length}</span>` : ""}</button><button data-t="cars" class="${tab === "cars" ? "on" : ""}" id="at_cars">All vehicles</button><button data-t="dealers" class="${tab === "dealers" ? "on" : ""}" id="at_dealers">Dealerships (${dealers.length})</button><button data-t="sells" class="${tab === "sells" ? "on" : ""}" id="at_sells">Sell requests${sells.filter(r => r.status === "New").length ? `<span class="n">${sells.filter(r => r.status === "New").length}</span>` : ""}</button><button data-t="inquiries" class="${tab === "inquiries" ? "on" : ""}" id="at_inquiries">Enquiries${inquiries.filter(i => !i.forwarded_at).length ? `<span class="n">${inquiries.filter(i => !i.forwarded_at).length}</span>` : ` (${inquiries.length})`}</button><button data-t="staff" class="${tab === "staff" ? "on" : ""}" id="at_staff">Staff (${staff.length})</button><button data-t="activity" class="${tab === "activity" ? "on" : ""}" id="at_activity">Activity</button></div>
     <div id="atab" style="padding-bottom:56px">${tabs[tab]()}</div></div>`);
   return { html, bind() {
     bindNav();
@@ -1972,6 +2002,8 @@ async function viewAdmin() {
     $(".ptabs").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) { S.atab = b.dataset.t; render(); } });
     const vq = $("#vw_q"), vf = $("#vw_f"); if (vq && vf) { const filt = () => { const q = vq.value.trim().toLowerCase(), s = vf.value; let n = 0; $$(".vwrow").forEach(r => { const show = (!q || r.dataset.search.includes(q)) && (!s || r.dataset.status === s); r.hidden = !show; if (show) n++; }); const no = $("#vw_none"); if (no) no.hidden = n > 0 || !$$(".vwrow").length; }; vq.addEventListener("input", filt); vf.addEventListener("change", filt); }
     const f = $("#a_f"); if (f) f.addEventListener("change", () => { S.afilter = f.value; render(); });
+    bindLeadActions($("#atab"), async () => { render(); });
+    const acq = $("#ac_q"), acf = $("#ac_f"); if (acq) acq.addEventListener("change", () => { SF.aq = acq.value.trim(); render(); }); if (acf) acf.addEventListener("change", () => { SF.af = acf.value; render(); });
     $("#atab").addEventListener("click", async (e) => {
       const z = e.target.closest("[data-zoom]"); if (z) { const lb = document.createElement("div"); lb.className = "lb"; lb.innerHTML = `<img src="${esc(z.dataset.zoom)}" alt="">`; lb.addEventListener("click", () => lb.remove()); document.body.appendChild(lb); return; }
       const b = e.target.closest("button[data-a]"); if (!b) return; const a = b.dataset.a, row = b.closest("[data-vid]"), drow = b.closest("[data-did]"), srow = b.closest("[data-sid]");
@@ -1980,6 +2012,11 @@ async function viewAdmin() {
         else if (a === "bconfirm") { const br = b.closest("[data-bid]"), d = $("[data-bd]", br).value, fr = $("[data-bf]", br).value, to = $("[data-bt]", br).value, pl = $("[data-bp]", br).value.trim(), nt = $("[data-bn]", br).value.trim(); if (!d) { toast("Please choose the day."); return; } if (to <= fr) { toast("The end time must be after the start time."); return; } const { error } = await client().rpc("admin_update_booking", { p_id: br.dataset.bid, p_status: "Confirmed", p_date: d, p_from: fr, p_to: to, p_place: pl || null, p_note: nt || null }); if (error) throw error; try { if (pl) localStorage.setItem("dc_place", pl); } catch (_) {} S.atab = "viewings"; toast("Confirmed. Now send the client their receipt."); render(); }
         else if (a === "bstatus") { const br = b.closest("[data-bid]"); if (b.dataset.to === "Cancelled" && !(await confirmBox("Cancel this booking?", "The booking will be marked as cancelled. Tell the client yourself if they are not expecting it.", "Cancel booking", true))) return; const { error } = await client().rpc("admin_update_booking", { p_id: br.dataset.bid, p_status: b.dataset.to }); if (error) throw error; S.atab = "viewings"; toast("Saved."); render(); }
         else if (a === "iforward") { const irow = b.closest("[data-iid]"), fw = b.dataset.to === "1"; const { error } = await client().rpc("admin_forward_inquiry", { p_id: irow.dataset.iid, p_forward: fw }); if (error) throw error; toast(fw ? "Forwarded. The dealership can now see this enquiry." : "Pulled back. The dealership no longer sees it."); render(); }
+        else if (a === "comm") { const ci = $("[data-comm]", row); const { error } = await client().rpc("admin_set_vehicle_commission", { p_id: row.dataset.vid, p_text: ci.value }); if (error) throw error; toast("Saved."); render(); }
+        else if (a === "sfadd") { const { error } = await client().rpc("admin_add_staff", { p_email: $("#sf_e").value, p_name: $("#sf_n").value, p_role: $("#sf_r").value }); if (error) throw error; toast("Staff member added."); render(); }
+        else if (a === "sfsave" || a === "sftoggle") { const sr = b.closest("[data-sid2]"), st = smap[sr.dataset.sid2]; const { error } = await client().rpc("admin_set_staff", { p_id: st.id, p_role: $(".sf-role", sr).value, p_active: a === "sftoggle" ? b.dataset.to === "1" : st.active }); if (error) throw error; toast("Saved."); render(); }
+        else if (a === "skcopy") { const k = $("#sk_key").value; try { await navigator.clipboard.writeText(k); toast("Key copied."); } catch (_) { $("#sk_key").select(); toast("Press Ctrl+C to copy the key."); } }
+        else if (a === "skreset") { if (!(await confirmBox("Make a new spotter key?", "The old key stops working at once. Whoever sends spotter leads must use the new key.", "Make a new key", true))) return; const { error } = await client().rpc("admin_spotter_key", { p_reset: true }); if (error) throw error; toast("New key made."); render(); }
         else if (a === "pay") { const sp = $("[data-pay]", row); const { error } = await client().rpc("admin_set_vehicle_payment", { p_id: row.dataset.vid, p_payment: sp.value || null }); if (error) throw error; S.cars = null; toast("Saved."); render(); }
         else if (a === "rate") { const rt = $("[data-rate]", row); const { error } = await client().rpc("admin_set_vehicle_rating", { p_id: row.dataset.vid, p_rating: rt.value ? Number(rt.value) : null }); if (error) throw error; S.cars = null; toast("Rating saved."); render(); }
         else if (a === "sstatus") { const note = $("[data-snote]", srow).value; const { error } = await client().rpc("admin_set_sell_status", { p_id: srow.dataset.sid, p_status: b.dataset.to, p_note: note || null }); if (error) throw error; toast("Saved."); render(); }
@@ -1991,6 +2028,174 @@ async function viewAdmin() {
       } catch (x) { toast(niceErr(x)); }
     });
   } };
+}
+
+/* ====================== staff portals: editor, leads manager, deal facilitator ====================== */
+const ROLE_NAME = { admin: "Admin", editor: "Editor", leads_manager: "Leads manager", facilitator: "Deal facilitator" };
+const STAGES = ["New", "Contacted", "Good lead", "Viewing set", "Viewed", "Deal in progress", "Sold", "Dead lead"];
+const STAGE_CLS = { New: "warn", Contacted: "", "Good lead": "ok", "Viewing set": "ok", Viewed: "ok", "Deal in progress": "ok", Sold: "ok", "Dead lead": "bad" };
+const ACTION_LABEL = { login: "Logged in", logout: "Logged out", idle_logout: "Logged out (idle)", lead_forwarded: "Forwarded a lead", lead_unassigned: "Took a lead back", stage_changed: "Changed a lead's stage",
+  client_arrived: "Checked a client in", booking_confirmed: "Confirmed a booking", booking_completed: "Completed a booking", booking_cancelled: "Cancelled a booking", booking_new: "Re-opened a booking",
+  photos_edited: "Edited car photos", photos_done: "Marked a car's photos done", photos_reopened: "Re-opened a car's photos", staff_added: "Added a staff member", staff_changed: "Changed a staff member",
+  spotter_key_made: "Made the spotter key", spotter_key_reset: "Reset the spotter key" };
+let SF = { tab: "", q: "", f: "", leads: null, facs: null, cars: null };
+const when = (t) => { try { return new Date(t).toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }); } catch (_) { return String(t || ""); } };
+const genderTxt = (g) => g === "male" ? "Male" : g === "female" ? "Female" : "Not set";
+
+/* one lead (never shows a phone number or e-mail: staff results do not contain them) */
+function leadBlock(l, o) {
+  const role = o.role, mine = l.assigned_to && l.assigned_to === o.uid, lm = role === "leads_manager" || role === "admin";
+  const canStage = lm || (role === "facilitator" && mine), canConfirm = role === "leads_manager";
+  const df = l.conf_date || l.want_date, hasDay = !!df, when1 = hasDay ? `${esc(fmtDay(df))}, ${esc(fmtTime(l.conf_from || l.want_from))} to ${esc(fmtTime(l.conf_to || l.want_to))}` : "No day chosen yet";
+  const spot = l.source === "spotter" ? `<span class="vw-int options">Spotter: ${esc(l.spotter_name || "")}</span>` : `<span class="hint" style="font-size:13px">No spotter</span>`;
+  const kind = l.kind === "consultation" ? "Free consultation" : l.kind === "spotter" ? "Spotter lead" : "Viewing";
+  return `<div class="leadblk${o.compact ? "" : " irow"}" data-lid="${esc(l.id)}" data-ref="${esc(l.ref)}" data-search="${esc((l.ref + " " + l.name + " " + l.car_title + " " + (l.car_ref || "") + " " + (l.spotter_name || "") + " " + (l.assigned_name || "")).toLowerCase())}" data-stage="${esc(l.lead_stage)}" data-mine="${mine ? 1 : 0}">
+    ${o.compact ? "" : `    <div class="top"><div><b style="font-size:17px">${esc(l.ref)}</b> <span class="badge ${STAGE_CLS[l.lead_stage] || ""}">${esc(l.lead_stage)}</span> ${l.status !== "New" ? `<span class="badge ${l.status === "Cancelled" ? "bad" : l.status === "Confirmed" ? "ok" : ""}">${esc(l.status)}</span>` : ""} ${l.arrived_at ? `<span class="badge ok">Arrived ${esc(when(l.arrived_at))}</span>` : ""}</div><span style="color:var(--muted);font-size:13.5px">${esc(kind)} · booked ${esc(dateStr(l.created_at))}</span></div>
+    <div style="margin:6px 0"><b>${esc(l.car_title)}</b>${l.car_ref ? ` <a href="#/car/${esc(l.car_ref)}" style="font-size:13.5px">(${esc(l.car_ref)})</a>` : ""}</div>
+    <div class="kv"><div><span>Client:</span> <b>${esc(l.name)}</b> · ${esc(genderTxt(l.client_gender))}</div>
+      <div><span>When:</span> ${when1}${l.conf_place ? " · " + esc(l.conf_place) : ""}</div>
+      <div><span>How serious:</span> ${esc(INTENTS[l.intent] || l.intent)}</div>
+      ${l.note ? `<div><span>Client's note:</span> ${esc(l.note)}</div>` : ""}
+      ${role !== "leads_manager" && l.commission ? `<div><span>Commission on this car:</span> <b>${esc(l.commission)}</b></div>` : ""}
+      <div><span>Facilitator:</span> ${l.assigned_name ? `<b>${esc(l.assigned_name)}</b>${mine ? " (you)" : ""}` : `<span style="color:var(--muted)">not handed over yet</span>`} · ${spot}</div></div>`}
+    ${canStage ? `<div class="vw-conf"><div class="grid2"><div class="field"><label>Progress</label><select class="ctrl la-stage">${STAGES.map(x => `<option${x === l.lead_stage ? " selected" : ""}>${x}</option>`).join("")}</select></div>
+      ${lm ? `<div class="field"><label>Client is</label><select class="ctrl la-gender"><option value=""${l.client_gender ? "" : " selected"}>Not set</option><option value="male"${l.client_gender === "male" ? " selected" : ""}>Male</option><option value="female"${l.client_gender === "female" ? " selected" : ""}>Female</option></select></div>` : ""}</div>
+      <div class="field"><label>Note for the team</label><input class="ctrl la-note" maxlength="580" value="${esc(l.lead_note || "")}" placeholder="e.g. Called, coming Saturday"></div>
+      <button class="btn btn-primary btn-sm" data-la="save">Save progress</button></div>` : (l.lead_note ? `<div class="vw-conf"><b>Team note:</b> ${esc(l.lead_note)}</div>` : "")}
+    ${lm ? `<div class="vw-conf"><b>Hand this lead to a deal facilitator</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><select class="ctrl la-fac" style="max-width:280px"><option value="">Nobody</option>${(o.facs || []).map(f => `<option value="${esc(f.id)}"${f.id === l.assigned_to ? " selected" : ""}>${esc(f.name)}</option>`).join("")}</select><button class="btn btn-dark btn-sm" data-la="assign">Hand over</button></div></div>` : ""}
+    ${canConfirm ? `<details class="vw-conf"><summary style="cursor:pointer"><b>Day and time</b></summary><div class="grid2" style="margin-top:8px"><div class="field"><label>Day</label><input class="ctrl la-d" type="date" value="${esc(String(df || "").slice(0, 10))}"></div><div class="field"><label>Time</label><div style="display:flex;gap:6px"><select class="ctrl la-f" aria-label="From">${timeOpts(fmtTime(l.conf_from || l.want_from) || "09:00")}</select><select class="ctrl la-t" aria-label="Until">${timeOpts(fmtTime(l.conf_to || l.want_to) || "10:00")}</select></div></div></div>
+      <div class="field"><label>Where to meet</label><input class="ctrl la-p" maxlength="280" value="${esc(l.conf_place || "")}" placeholder="Our office address"></div>
+      <button class="btn btn-primary btn-sm" data-la="confirm">${l.status === "Confirmed" ? "Save the new time" : "Confirm booking"}</button></details>` : ""}
+    ${lm ? `<div class="acts" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${l.arrived_at ? "" : `<button class="btn btn-primary btn-sm" data-la="arrived">Client has arrived</button>`}${canConfirm && l.status !== "Completed" && l.status !== "Cancelled" ? `<button class="btn btn-ghost btn-sm" data-la="done">Mark as completed</button><button class="btn btn-danger btn-sm" data-la="cancel">Cancel booking</button>` : ""}</div>` : ""}
+  </div>`;
+}
+/* buttons inside leadBlock(s) under root */
+function bindLeadActions(root, onDone) {
+  root.addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-la]"); if (!b) return; const blk = b.closest("[data-lid]"); if (!blk) return; const id = blk.dataset.lid, a = b.dataset.la, v = (c) => { const x = $(c, blk); return x ? x.value : ""; };
+    try {
+      let r;
+      if (a === "save") r = await client().rpc("staff_update_lead", { p_id: id, p_stage: v(".la-stage"), p_note: v(".la-note"), p_gender: $(".la-gender", blk) ? v(".la-gender") : null });
+      else if (a === "assign") r = await client().rpc("staff_assign_booking", { p_id: id, p_staff: v(".la-fac") || null });
+      else if (a === "arrived") r = await client().rpc("staff_mark_arrived", { p_id: id });
+      else if (a === "confirm") { if (!v(".la-d")) return toast("Please choose the day."); if (v(".la-t") <= v(".la-f")) return toast("The end time must be after the start time."); r = await client().rpc("staff_update_booking", { p_id: id, p_status: "Confirmed", p_date: v(".la-d"), p_from: v(".la-f"), p_to: v(".la-t"), p_place: v(".la-p") || null, p_note: null }); }
+      else if (a === "done") r = await client().rpc("staff_update_booking", { p_id: id, p_status: "Completed" });
+      else if (a === "cancel") { if (!(await confirmBox("Cancel this booking?", "The booking will be marked as cancelled.", "Cancel booking", true))) return; r = await client().rpc("staff_update_booking", { p_id: id, p_status: "Cancelled" }); }
+      if (r && r.error) throw r.error; toast("Saved."); if (onDone) await onDone();
+    } catch (x) { toast(niceErr(x)); }
+  });
+}
+function staffTop(title, sub) {
+  return `<div class="ptop"><div><h1>${esc(title)}</h1><div style="color:var(--muted)">${esc(sub)}</div></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-ghost" id="st_out">Log out</button></div></div>`;
+}
+function staffLoginView() {
+  const html = page("", `<div class="wrap"><div class="authwrap"><h1 style="font-size:30px;margin-bottom:6px">Team login</h1><p style="color:var(--muted);margin-bottom:14px">For the Dealer Cars team: editors, leads managers and deal facilitators.</p>
+    <div class="tabs" role="tablist"><button type="button" data-tab="in" class="on" id="st_tab_in">Log in</button><button type="button" data-tab="up" id="st_tab_up">Create my account</button></div><div id="st_box"></div></div></div>`);
+  return { html, bind() {
+    bindNav(); const box = $("#st_box"), msg = (t, c) => { const m = $("#st_msg"); if (m) m.innerHTML = t ? `<div class="${c || "err"}" role="alert">${esc(t)}</div>` : ""; };
+    const showIn = () => { box.innerHTML = `<form id="st_in" novalidate><div id="st_msg"></div><div class="field"><label for="st_e">E-mail</label><input class="ctrl" id="st_e" type="email" autocomplete="username"></div><div class="field"><label for="st_p">Password</label><input class="ctrl" id="st_p" type="password" autocomplete="current-password"></div><button class="btn btn-primary btn-block" id="st_go" type="submit">Log in</button></form>`;
+      $("#st_in").addEventListener("submit", async (e) => { e.preventDefault(); setBusy($("#st_go"), true, "Logging in…");
+        const { error } = await client().auth.signInWithPassword({ email: $("#st_e").value.trim(), password: $("#st_p").value }); if (error) { setBusy($("#st_go"), false); return msg(niceErr(error)); }
+        await refreshSession(); S.dealer = undefined; S.isAdmin = undefined; S.staff = undefined; await loadMe(); if (S.staff) { try { await client().rpc("staff_log_session", { p_event: "login" }); } catch (_) {} } render(); }); };
+    const showUp = () => { box.innerHTML = `<form id="st_up" novalidate><div id="st_msg"></div><p class="hint" style="margin-bottom:10px">Create your account here, confirm the e-mail we send you, then tell the admin. The admin gives you your role. Until then you will not see anything.</p><div class="field"><label for="su_e">E-mail</label><input class="ctrl" id="su_e" type="email" autocomplete="username"></div><div class="field"><label for="su_p">Choose a password (at least 8 characters)</label><input class="ctrl" id="su_p" type="password" autocomplete="new-password"></div><button class="btn btn-primary btn-block" id="su_go" type="submit">Create my account</button></form>`;
+      $("#st_up").addEventListener("submit", async (e) => { e.preventDefault(); const em = $("#su_e").value.trim(), pw = $("#su_p").value; if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return msg("Please enter a valid e-mail."); if (pw.length < 8) return msg("Please choose a password of at least 8 characters.");
+        setBusy($("#su_go"), true, "Creating…"); const { error } = await client().auth.signUp({ email: em, password: pw, options: { emailRedirectTo: location.origin + location.pathname + "#/staff" } }); setBusy($("#su_go"), false);
+        if (error) return msg(niceErr(error)); box.innerHTML = `<div class="ok" role="status" style="padding:14px">Account created. Open the e-mail we sent you and press the confirm link. Then tell the admin your e-mail so they can give you your role.</div>`; }); };
+    $(".tabs").addEventListener("click", (e) => { const t = e.target.closest("[data-tab]"); if (!t) return; $$(".tabs button").forEach(x => x.classList.toggle("on", x === t)); (t.dataset.tab === "up" ? showUp : showIn)(); });
+    showIn();
+  } };
+}
+async function viewStaff() {
+  seo({ title: "Team | Dealer Cars", noindex: true });
+  await refreshSession();
+  if (!S.session) return staffLoginView();
+  await loadMe();
+  if (S.isAdmin) { setTimeout(() => { location.hash = "#/admin"; }, 0); return { html: page("", loadingBlock()), bind: bindNav }; }
+  const out = () => { const b = $("#st_out"); if (b) b.addEventListener("click", async () => { await signOut(); render(); }); };
+  if (!S.staff) return { html: page("", `<div class="wrap"><div class="authwrap"><div class="empty"><h3>No role yet</h3><p>You are logged in as ${esc(S.session.user.email || "")}. Ask the admin to give this e-mail a role (editor, leads manager or deal facilitator). Then refresh this page.</p><p style="margin-top:14px"><button class="btn btn-ghost" id="st_out">Log out</button></p></div></div></div>`), bind() { bindNav(); out(); } };
+  const role = S.staff.role, uid = S.session.user.id, name = S.staff.name;
+  if (role === "editor") return staffEditor(name, out);
+  return staffLeads(role, uid, name, out);
+}
+
+/* ---------- editor ---------- */
+async function staffEditor(name, out) {
+  let err = "";
+  if (!SF.cars) { const r = await client().from("vehicles").select("id,ref,make,model,variant,year,status,price,photos,photos_edited_at,created_at").order("created_at", { ascending: false }); if (r.error) err = niceErr(r.error); else SF.cars = r.data || []; }
+  const cars = SF.cars || [], tab = SF.tab === "done" || SF.tab === "all" ? SF.tab : "todo", q = (SF.q || "").toLowerCase();
+  const todo = cars.filter(c => !c.photos_edited_at), done = cars.filter(c => c.photos_edited_at);
+  const list = (tab === "todo" ? todo : tab === "done" ? done : cars).filter(c => !q || (carTitle(c) + " " + c.ref).toLowerCase().includes(q));
+  const row = (c) => `<div class="arow" data-cid="${esc(c.id)}"><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"><img src="${esc(photoUrl((c.photos || [])[0]))}" alt="" style="width:110px;height:76px;object-fit:cover;border-radius:10px;background:#eee" loading="lazy">
+      <div style="flex:1;min-width:200px"><h3 style="font-size:18px">${esc(carTitle(c))}</h3><div style="color:var(--muted);font-size:14px">${esc(c.ref)} · ${(c.photos || []).length} photos · ${esc(c.status)} ${c.photos_edited_at ? `<span class="badge ok">Done ${esc(dateStr(c.photos_edited_at))}</span>` : `<span class="badge warn">To edit</span>`}</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary btn-sm" href="#/staff/edit/${esc(c.id)}">Edit photos and plates</a><button class="btn btn-ghost btn-sm" data-ea="${c.photos_edited_at ? "reopen" : "done"}">${c.photos_edited_at ? "Re-open" : "Mark as done"}</button></div></div></div>`;
+  const html = page("", `<div class="wrap">${staffTop("Editor", name + " · " + ROLE_NAME.editor)}${err ? `<div class="err">${esc(err)}</div>` : ""}
+    <div class="note" style="margin-bottom:14px">Every car from the dealerships and from our other sources appears here. Open a car, fix its photos (focus on the car, cover the number plate), save, then mark it done.</div>
+    <div class="ptabs"><button data-t="todo" class="${tab === "todo" ? "on" : ""}">To edit${todo.length ? `<span class="n">${todo.length}</span>` : ""}</button><button data-t="done" class="${tab === "done" ? "on" : ""}">Done (${done.length})</button><button data-t="all" class="${tab === "all" ? "on" : ""}">All cars (${cars.length})</button></div>
+    <div class="field" style="max-width:360px"><label for="ed_q">Find a car</label><input class="ctrl" id="ed_q" value="${esc(SF.q || "")}" placeholder="Make, model or DC- number" autocomplete="off"></div>
+    <div id="ed_list" style="padding-bottom:56px">${list.length ? list.map(row).join("") : `<div class="empty"><h3>Nothing here</h3><p>${tab === "todo" ? "All cars have been edited. New ones appear here as they arrive." : "No cars match."}</p></div>`}</div></div>`);
+  return { html, bind() {
+    bindNav(); out();
+    $(".ptabs").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) { SF.tab = b.dataset.t; render(); } });
+    $("#ed_q").addEventListener("change", (e) => { SF.q = e.target.value.trim(); render(); });
+    $("#ed_list").addEventListener("click", async (e) => { const b = e.target.closest("button[data-ea]"); if (!b) return; const id = b.closest("[data-cid]").dataset.cid;
+      const { error } = await client().rpc("editor_mark_done", { p_id: id, p_done: b.dataset.ea === "done" }); if (error) return toast(niceErr(error)); SF.cars = null; toast("Saved."); render(); });
+  } };
+}
+
+/* ---------- leads manager and deal facilitator ---------- */
+async function staffLeads(role, uid, name, out) {
+  let err = "";
+  try {
+    const r = await client().rpc("staff_leads"); if (r.error) throw r.error; SF.leads = r.data || [];
+    if (role === "leads_manager") { const f = await client().rpc("staff_facilitators"); if (f.error) throw f.error; SF.facs = f.data || []; }
+  } catch (e) { err = niceErr(e); SF.leads = SF.leads || []; }
+  const leads = SF.leads || [], lm = role === "leads_manager", facs = SF.facs || [], o = { role, uid, facs };
+  const mineL = leads.filter(l => l.assigned_to === uid), isOpen = (l) => l.status !== "Cancelled" && l.lead_stage !== "Dead lead" && l.lead_stage !== "Sold";
+  const tab = SF.tab || (lm ? "new" : "mine"), q = (SF.q || "").toLowerCase(), stage = SF.f || "";
+  const sets = lm ? { new: leads.filter(l => !l.assigned_to && isOpen(l)), open: leads.filter(isOpen), all: leads } : { mine: mineL, all: leads };
+  const labels = lm ? { new: "Needs a facilitator", open: "Open leads", all: "All bookings" } : { mine: "My clients", all: "All bookings" };
+  const list = (sets[tab] || leads).filter(l => (!q || (l.ref + " " + l.name + " " + l.car_title + " " + (l.car_ref || "") + " " + (l.spotter_name || "") + " " + (l.assigned_name || "")).toLowerCase().includes(q)) && (!stage || l.lead_stage === stage));
+  const html = page("", `<div class="wrap">${staffTop(ROLE_NAME[role], name + " · " + ROLE_NAME[role])}${err ? `<div class="err">${esc(err)}</div>` : ""}
+    <div class="note" style="margin-bottom:14px">${lm ? "You are our reception. When a client arrives, type their booking number below. You then see the car they want and can hand them to a deal facilitator." : "These are your clients. You see the client's name, the car, the time and the commission. Phone numbers stay with the admin."}</div>
+    ${lm ? `<div class="panel" style="margin-bottom:18px"><h2 style="font-size:20px">Client at the desk</h2><form id="st_find" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input class="ctrl" id="st_ref" placeholder="Booking number, e.g. VW-AB12CD" autocomplete="off" style="max-width:320px" maxlength="20"><button class="btn btn-primary" id="st_findgo" type="submit">Find booking</button></form><div id="st_found" style="margin-top:12px"></div></div>` : ""}
+    <div class="ptabs">${Object.keys(labels).map(k => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${labels[k]}${k === "new" && sets.new.length ? `<span class="n">${sets.new.length}</span>` : ` (${sets[k].length})`}</button>`).join("")}</div>
+    <div class="grid2" style="margin-bottom:12px"><div class="field"><label for="st_q">Find a lead</label><input class="ctrl" id="st_q" value="${esc(SF.q || "")}" placeholder="Name, car, booking number" autocomplete="off"></div><div class="field"><label for="st_s">Progress</label><select class="ctrl" id="st_s"><option value="">Any</option>${STAGES.map(x => `<option${x === stage ? " selected" : ""}>${x}</option>`).join("")}</select></div></div>
+    <div id="st_list" style="padding-bottom:56px">${list.length ? list.map(l => leadBlock(l, o)).join("") : `<div class="empty"><h3>Nothing here</h3><p>${role === "facilitator" && tab === "mine" ? "No clients have been handed to you yet." : "No leads match."}</p></div>`}</div></div>`);
+  return { html, bind() {
+    bindNav(); out();
+    $(".ptabs").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) { SF.tab = b.dataset.t; render(); } });
+    $("#st_q").addEventListener("change", (e) => { SF.q = e.target.value.trim(); render(); });
+    $("#st_s").addEventListener("change", (e) => { SF.f = e.target.value; render(); });
+    const again = async () => { render(); };
+    bindLeadActions($("#st_list"), again);
+    const fm = $("#st_find"); if (fm) {
+      const show = (l) => { $("#st_found").innerHTML = l ? leadBlock(l, o) : `<div class="err">No booking with that number. Check the number on the client's receipt.</div>`; };
+      fm.addEventListener("submit", async (e) => { e.preventDefault(); const ref = $("#st_ref").value.trim(); if (ref.length < 4) return; setBusy($("#st_findgo"), true, "Looking…"); const r = await client().rpc("staff_find_booking", { p_ref: ref }); setBusy($("#st_findgo"), false); if (r.error) return toast(niceErr(r.error)); show(r.data); });
+      bindLeadActions($("#st_found"), async () => { const ref = $("#st_ref").value.trim(); const r = await client().rpc("staff_find_booking", { p_ref: ref }); if (!r.error) show(r.data); });
+    }
+  } };
+}
+
+/* ---------- admin: staff list, spotter key, activity record ---------- */
+function adminStaffTab(staff, key, err) {
+  const sk = key ? `<div class="note" style="margin-bottom:14px"><b>Spotter leads</b><p style="margin:6px 0">Spotters send clients from their own site. Each one arrives here as a lead with an SP- number and the spotter's name. Give this key (keep it private) and the address below to whoever builds the spotter form.</p>
+      <div class="field"><label>Secret key</label><div style="display:flex;gap:8px;flex-wrap:wrap"><input class="ctrl" id="sk_key" readonly value="${esc(key)}" style="max-width:520px;font-family:monospace"><button class="btn btn-ghost btn-sm" data-a="skcopy">Copy key</button><button class="btn btn-danger btn-sm" data-a="skreset">Make a new key</button></div></div>
+      <div class="field"><label>Address to send the lead to</label><input class="ctrl" readonly value="${esc(CONFIG.SUPABASE_URL.replace(/\/$/, ""))}/rest/v1/rpc/submit_spotter_lead" style="font-family:monospace"></div>
+      <span class="hint" style="font-size:13px">Fields to send: p_key, p_spotter_name, p_spotter_ref, p_client_name, p_client_phone, p_car (a car number like DC-AB12CD or plain words), p_note. Making a new key switches the old one off at once.</span></div>` : "";
+  return `${err ? `<div class="err">${esc(err)}</div>` : ""}${sk}
+    <div class="note" style="margin-bottom:14px"><b>How a person gets in</b><ol style="margin:6px 0 0 20px;line-height:1.6"><li>They open <b>#/staff</b> on this site (Team login in the footer), press <b>Create my account</b> and confirm the e-mail we send.<br>Or you add them in Supabase: Authentication > Users > Add user, with <b>Auto Confirm User</b> ticked.</li><li>You add their e-mail, name and role here.</li></ol></div>
+    <div class="panel" style="margin-bottom:18px"><h2 style="font-size:20px">Add a staff member</h2><div class="grid3" style="margin-top:8px"><div class="field"><label for="sf_e">E-mail they signed up with</label><input class="ctrl" id="sf_e" type="email" autocomplete="off"></div><div class="field"><label for="sf_n">Name</label><input class="ctrl" id="sf_n" maxlength="78" autocomplete="off"></div>
+      <div class="field"><label for="sf_r">Role</label><select class="ctrl" id="sf_r"><option value="editor">Editor</option><option value="leads_manager">Leads manager</option><option value="facilitator">Deal facilitator</option></select></div></div><button class="btn btn-primary btn-sm" data-a="sfadd">Add</button></div>
+    ${staff.length ? staff.map(s => `<div class="arow" data-sid2="${esc(s.id)}"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><div><h3 style="font-size:18px">${esc(s.full_name)} ${s.active ? "" : `<span class="badge bad">Switched off</span>`}</h3><div style="color:var(--muted);font-size:14px">${esc(s.email)}</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select class="ctrl sf-role" style="width:auto">${["editor", "leads_manager", "facilitator"].map(r => `<option value="${r}"${r === s.role ? " selected" : ""}>${ROLE_NAME[r]}</option>`).join("")}</select><button class="btn btn-ghost btn-sm" data-a="sfsave">Save role</button><button class="btn ${s.active ? "btn-danger" : "btn-primary"} btn-sm" data-a="sftoggle" data-to="${s.active ? 0 : 1}">${s.active ? "Switch off" : "Switch on"}</button></div></div></div>`).join("") : `<div class="empty"><h3>No staff yet</h3><p>Add your editor, leads manager and deal facilitators above.</p></div>`}`;
+}
+function adminActivityTab(log, err) {
+  const f = SF.af || "", q = (SF.aq || "").toLowerCase();
+  const groups = { "": "Everything", login: "Logins and logouts", lead: "Leads: hand-overs and progress", photo: "Photos", staff: "Staff changes" };
+  const inGroup = (a) => !f || (f === "login" ? /login|logout/.test(a) : f === "lead" ? /lead_|stage_|client_arrived|booking_/.test(a) : f === "photo" ? /^photos_/.test(a) : /^staff_|spotter_key/.test(a));
+  const rows = (log || []).filter(x => inGroup(x.action) && (!q || ((x.actor_name || "") + " " + (ACTION_LABEL[x.action] || x.action) + " " + (x.ref || "") + " " + (x.detail || "")).toLowerCase().includes(q)));
+  return `${err ? `<div class="err">${esc(err)}</div>` : ""}<div class="grid2" style="margin-bottom:12px"><div class="field"><label for="ac_q">Find</label><input class="ctrl" id="ac_q" value="${esc(SF.aq || "")}" placeholder="Name, booking number, car…" autocomplete="off"></div><div class="field"><label for="ac_f">Show</label><select class="ctrl" id="ac_f">${Object.entries(groups).map(([k, t]) => `<option value="${k}"${k === f ? " selected" : ""}>${t}</option>`).join("")}</select></div></div>
+    ${rows.length ? `<div class="actlog">${rows.map(x => `<div class="actrow"><div class="at">${esc(when(x.at))}</div><div><b>${esc(x.actor_name || "Someone")}</b> <span class="hint" style="font-size:13px">${esc(ROLE_NAME[x.actor_role] || "")}</span><br>${esc(ACTION_LABEL[x.action] || x.action)}${x.ref ? ` <b>${esc(x.ref)}</b>` : ""}${x.detail ? ` <span style="color:var(--muted)">· ${esc(x.detail)}</span>` : ""}</div></div>`).join("")}</div>` : `<div class="empty"><h3>Nothing recorded yet</h3><p>Logins, hand-overs and edits by your team appear here, newest first.</p></div>`}`;
 }
 
 /* ====================== router + start ====================== */
@@ -2017,6 +2222,7 @@ async function resolveView() {
     case "login": return viewLogin(query);
     case "portal": return p[1] === "add" ? viewVehicleForm(null) : p[1] === "edit" && p[2] ? viewVehicleForm(decodeURIComponent(p[2])) : viewPortal();
     case "admin": return p[1] === "edit" && p[2] ? viewVehicleForm(decodeURIComponent(p[2]), true) : p[1] === "add" ? viewVehicleForm(null, true) : viewAdmin();
+    case "staff": return p[1] === "edit" && p[2] ? viewVehicleForm(decodeURIComponent(p[2]), "editor") : viewStaff();
     case "terms": return viewLegal("terms");
     case "privacy": return viewLegal("privacy");
     default: return viewHome();
@@ -2057,7 +2263,7 @@ document.addEventListener("click", (e) => {
 (function idleGuard() {
   let last = Date.now(); const bump = () => { last = Date.now(); };
   ["pointerdown", "keydown", "scroll", "touchstart"].forEach(ev => window.addEventListener(ev, bump, { passive: true }));
-  setInterval(async () => { if (S.session && Date.now() - last > 45 * 60 * 1000) { try { await signOut(); } catch (_) {} toast("You were logged out because the page was idle for a while."); location.hash = "#/login"; } }, 60000);
+  setInterval(async () => { if (S.session && Date.now() - last > 45 * 60 * 1000) { try { await signOut("idle_logout"); } catch (_) {} toast("You were logged out because the page was idle for a while."); location.hash = "#/login"; } }, 60000);
 })();
 function siteLd() {
   if (document.getElementById("ld_site")) return; const s = document.createElement("script"); s.type = "application/ld+json"; s.id = "ld_site";
