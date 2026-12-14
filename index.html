@@ -475,8 +475,8 @@ const CONFIG = {
   SUPABASE_URL: "https://pgbmfqozaueuervqhddn.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_0jPoJqzSxFhILyATV1QljQ_X4zQ9bLa",
   SITE_URL: "",           // optional: your web address, e.g. "https://dealercars.co.za" (leave empty and it is worked out automatically)
-  CONTACTS: [{ name: "Leeroy", phone: "061 453 9078", wa: "27614539078" }, { name: "Amo", phone: "075 053 8048", wa: "27750538048" }],   // the people buyers can call or WhatsApp (wa = country code, no + or spaces)
-  CONTACT_EMAIL: "",       // shown on the site when filled in, e.g. "hello@dealercars.co.za"
+  CONTACTS: [],   // no phone numbers shown for now; each entry would be { name, phone, wa }
+  CONTACT_EMAIL: "info@dealercars.co.za",       // shown on the site when filled in, e.g. "hello@dealercars.co.za"
   CONTACT_PHONE: "",       // shown on the site when filled in, e.g. "012 345 6789"
   CONTACT_WHATSAPP: ""     // e.g. "27821234567" (country code, no + or spaces). Turns on the "WhatsApp us" buttons
 };
@@ -859,7 +859,7 @@ function footerHtml() {
       <div><a class="logo" href="#/">${LOGO}<span>Dealer<b>Cars</b></span></a><p style="margin-top:12px;max-width:340px;font-size:14.5px">Used cars for sale across South Africa, from hand-picked dealers.</p></div>
       <div><h4>Buyers &amp; sellers</h4><a href="#/cars">Cars for sale</a><a href="#/consultation" id="ft_consult">Free consultation</a><a href="#/booking" id="ft_booking">My viewing booking</a><a href="#/sell">Sell your car</a><a href="#/finance">Finance calculator</a></div>
       <div><h4>Coming soon</h4><a href="#/rent-to-own">Rent to own</a><a href="#/insurance">Insurance</a><a href="#/spotters">Spotters</a></div>
-      <div><h4>Company</h4><a href="#/about">About us</a><a href="#/terms">Terms of use</a><a href="#/privacy">Privacy policy</a>${c.join("")}<a href="#/staff" id="ft_team" class="ft-team">Team login</a></div>
+      <div><h4>Company</h4><a href="#/about">About us</a><a href="#/terms">Terms of use</a><a href="#/privacy">Privacy policy</a>${c.join("")}</div>
     </div>
     <div class="copy">© ${new Date().getFullYear()} Dealer Cars. All rights reserved.</div>
   </div></footer>`;
@@ -1927,20 +1927,18 @@ async function viewAdmin() {
   let vehicles = [], dealers = [], inquiries = [], sells = [], bookings = [], err = "";
   try {
     const [a, b, c, e4, e5] = await Promise.all([client().from("vehicles").select("*").order("created_at", { ascending: false }), client().from("dealers").select("*").order("created_at", { ascending: false }), client().from("inquiries").select("*").order("created_at", { ascending: false }), client().from("sell_requests").select("*").order("created_at", { ascending: false }), client().from("bookings").select("*").order("created_at", { ascending: false })]);
-    if (a.error) throw a.error; if (b.error) throw b.error; if (c.error) throw c.error; if (e4.error) throw e4.error; if (e5.error) { console.warn(e5.error); err = "Viewing bookings are not switched on yet. Run the latest SQL file in Supabase, then refresh this page."; } bookings = (e5 && e5.data) || []; vehicles = a.data || []; dealers = b.data || []; inquiries = c.data || []; sells = e4.data || [];
+    if (a.error) throw a.error; if (b.error) throw b.error; if (c.error) throw c.error; if (e4.error) throw e4.error; if (e5.error) { console.warn(e5.error); err = "Viewing bookings are not switched on yet. This part is not ready yet."; } bookings = (e5 && e5.data) || []; vehicles = a.data || []; dealers = b.data || []; inquiries = c.data || []; sells = e4.data || [];
   } catch (e) { console.warn(e); err = niceErr(e); }
   let alertTopic = "", alertErr = "";
   try { const r = await client().rpc("admin_alert_info"); if (r.error) throw r.error; alertTopic = r.data || ""; } catch (e) { alertErr = niceErr(e); }
-  const alertCard = `<div class="note" id="alert_card" style="margin-bottom:14px"><b>Phone alerts for new leads</b> (every new viewing booking, enquiry and "Sell your car" request)
-    ${alertErr ? `<p style="margin-top:6px">Alerts are not switched on yet. Run the latest SQL file in Supabase, then refresh this page.</p>` : `<ol style="margin:8px 0 8px 20px;line-height:1.6"><li>Leeroy and Amo: install the free <b>ntfy</b> app (Android: Google Play, iPhone: App Store).</li><li>In the app tap <b>+</b> and subscribe to this topic: <code id="alert_topic" style="background:#fff;padding:2px 6px;border-radius:6px;user-select:all">${esc(alertTopic)}</code> (keep the default server <b>ntfy.sh</b>). Or open <a href="https://ntfy.sh/${esc(alertTopic)}" target="_blank" rel="noopener">this link</a> on your phone.</li><li>Press <button class="btn btn-ghost btn-sm" data-a="altest" id="al_test" type="button">Send a test alert</button>. It should reach your phone in a few seconds.</li></ol>
-    <span class="hint" style="font-size:13px">An alert shows the car and the buyer's name only. Open the admin page to see the phone number and message. Keep the topic private: anyone who knows it can read the alerts.</span>`}</div>`;
+  const alertCard = "";
   const dmap = Object.fromEntries(dealers.map(d => [d.id, d])), vmap = Object.fromEntries(vehicles.map(v => [v.id, v]));
   const pending = vehicles.filter(v => v.status === "Pending"), newBk = bookings.filter(b => b.status === "New"), tab = S.atab || (newBk.length ? "viewings" : "pending");
   const lastPlace = (() => { try { return localStorage.getItem("dc_place") || ""; } catch (_) { return ""; } })();
   let staff = [], skey = "", alog = [], sErr = "", aErr = "";
-  try { const r = await client().from("staff").select("*").order("created_at"); if (r.error) throw r.error; staff = r.data || []; } catch (e) { sErr = "Staff roles are not switched on yet. Run the latest SQL file in Supabase, then refresh this page."; }
-  if (tab === "staff" && !sErr) { try { const k = await client().rpc("admin_spotter_key"); if (k.error) throw k.error; skey = k.data || ""; } catch (e) { sErr = niceErr(e); } }
-  if (tab === "activity") { try { const r = await client().from("activity_log").select("*").order("at", { ascending: false }).limit(500); if (r.error) throw r.error; alog = r.data || []; } catch (e) { aErr = "The activity record is not switched on yet. Run the latest SQL file in Supabase, then refresh this page."; } }
+  try { const r = await client().from("staff").select("*").order("created_at"); if (r.error) throw r.error; staff = r.data || []; } catch (e) { sErr = "Staff roles are not switched on yet. This part is not ready yet."; }
+  
+  if (tab === "activity") { try { const r = await client().from("activity_log").select("*").order("at", { ascending: false }).limit(500); if (r.error) throw r.error; alog = r.data || []; } catch (e) { aErr = "The activity record is not switched on yet. This part is not ready yet."; } }
   const smap = Object.fromEntries(staff.map(x => [x.id, x])), facs = staff.filter(x => x.role === "facilitator" && x.active).map(x => ({ id: x.id, name: x.full_name }));
   const leadOf = (b) => Object.assign({}, b, { conf_note: b.admin_note, assigned_name: b.assigned_to && smap[b.assigned_to] ? smap[b.assigned_to].full_name : null, commission: b.vehicle_id && vmap[b.vehicle_id] ? vmap[b.vehicle_id].commission_note : null });
   const bkcard = (b) => { const open = b.status === "New" || b.status === "Confirmed" || b.status === "Cancelled", conf = b.status === "Confirmed" || b.status === "Completed";
@@ -2178,12 +2176,8 @@ async function staffLeads(role, uid, name, out) {
 
 /* ---------- admin: staff list, spotter key, activity record ---------- */
 function adminStaffTab(staff, key, err) {
-  const sk = key ? `<div class="note" style="margin-bottom:14px"><b>Spotter leads</b><p style="margin:6px 0">Spotters send clients from their own site. Each one arrives here as a lead with an SP- number and the spotter's name. Give this key (keep it private) and the address below to whoever builds the spotter form.</p>
-      <div class="field"><label>Secret key</label><div style="display:flex;gap:8px;flex-wrap:wrap"><input class="ctrl" id="sk_key" readonly value="${esc(key)}" style="max-width:520px;font-family:monospace"><button class="btn btn-ghost btn-sm" data-a="skcopy">Copy key</button><button class="btn btn-danger btn-sm" data-a="skreset">Make a new key</button></div></div>
-      <div class="field"><label>Address to send the lead to</label><input class="ctrl" readonly value="${esc(CONFIG.SUPABASE_URL.replace(/\/$/, ""))}/rest/v1/rpc/submit_spotter_lead" style="font-family:monospace"></div>
-      <span class="hint" style="font-size:13px">Fields to send: p_key, p_spotter_name, p_spotter_ref, p_client_name, p_client_phone, p_car (a car number like DC-AB12CD or plain words), p_note. Making a new key switches the old one off at once.</span></div>` : "";
+  const sk = "";
   return `${err ? `<div class="err">${esc(err)}</div>` : ""}${sk}
-    <div class="note" style="margin-bottom:14px"><b>How a person gets in</b><ol style="margin:6px 0 0 20px;line-height:1.6"><li>They open <b>#/staff</b> on this site (Team login in the footer), press <b>Create my account</b> and confirm the e-mail we send.<br>Or you add them in Supabase: Authentication > Users > Add user, with <b>Auto Confirm User</b> ticked.</li><li>You add their e-mail, name and role here.</li></ol></div>
     <div class="panel" style="margin-bottom:18px"><h2 style="font-size:20px">Add a staff member</h2><div class="grid3" style="margin-top:8px"><div class="field"><label for="sf_e">E-mail they signed up with</label><input class="ctrl" id="sf_e" type="email" autocomplete="off"></div><div class="field"><label for="sf_n">Name</label><input class="ctrl" id="sf_n" maxlength="78" autocomplete="off"></div>
       <div class="field"><label for="sf_r">Role</label><select class="ctrl" id="sf_r"><option value="editor">Editor</option><option value="leads_manager">Leads manager</option><option value="facilitator">Deal facilitator</option></select></div></div><button class="btn btn-primary btn-sm" data-a="sfadd">Add</button></div>
     ${staff.length ? staff.map(s => `<div class="arow" data-sid2="${esc(s.id)}"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><div><h3 style="font-size:18px">${esc(s.full_name)} ${s.active ? "" : `<span class="badge bad">Switched off</span>`}</h3><div style="color:var(--muted);font-size:14px">${esc(s.email)}</div></div>
